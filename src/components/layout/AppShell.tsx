@@ -46,7 +46,8 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
-      <DemoControlPanel />
+      {/* 总览页已有常驻演示控制条；避免两个实例各自持有演练定时器。 */}
+      {location.pathname !== '/overview' && <DemoControlPanel />}
     </div>
   )
 }

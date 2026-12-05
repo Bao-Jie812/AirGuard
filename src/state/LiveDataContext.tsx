@@ -705,11 +705,27 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
   const publishDisposition = useCallback(
     (zoneId: string, payload: DispositionPayload) => {
       const client = getMqttClient()
-      if (!client.connected) return
+      if (!client.connected) {
+        toastRef.current(
+          'MQTT 离线，处置动作已保存在本端，但未同步到其他终端。',
+          'warning',
+        )
+        return
+      }
+      // 处置是一次性关键消息：QoS 1 要求 broker 确认接收，
+      // 避免网络抖动时本端已进入处置中、其他终端却未收到。
       client.publish(
         `${EVENT_TOPIC_PREFIX}${zoneId}`,
         JSON.stringify(payload),
-        { qos: 0 },
+        { qos: 1 },
+        (error) => {
+          if (error) {
+            toastRef.current(
+              `处置动作同步失败：${error.message}`,
+              'warning',
+            )
+          }
+        },
       )
     },
     [],

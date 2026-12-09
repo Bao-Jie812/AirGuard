@@ -35,10 +35,6 @@ function useDemoControl() {
       toast('MQTT 离线，指令未能发出。', 'info')
       return
     }
-    // 网页只发控制指令；所有传感器读数与状态锁均由 simulator 统一管理。
-    const previousTimer = demoAlertTimersRef.current.get(zoneId)
-    if (previousTimer) window.clearTimeout(previousTimer)
-    resetMlAlertForDemo(zoneId)
     // 使用触发前的真实历史作为基线，预先计算本轮 850/45 的 Z-score。
     const assessment = assessZoneAnomaly(zoneId, [
       ...(histories[zoneId] ?? []),
@@ -49,6 +45,17 @@ function useDemoControl() {
         crowdLevel: readings[zoneId]?.crowdLevel ?? 0.3,
       },
     ], 1)
+    const metrics = assessment.metrics.filter((item) => item.anomalous)
+    // 基线不足时不能先发 MQTT：否则建筑进入橙色锁定，却没有可操作的 ML 弹窗。
+    if (metrics.length === 0) {
+      toast('当前缺少正常基线，暂未下发异常指令；请等待正常数据累积后再触发。', 'warning')
+      return
+    }
+
+    const previousTimer = demoAlertTimersRef.current.get(zoneId)
+    if (previousTimer) window.clearTimeout(previousTimer)
+    resetMlAlertForDemo(zoneId)
+    // 网页只发控制指令；所有传感器读数与状态锁均由 simulator 统一管理。
     publishControl({
       action: 'TRIGGER_ALERT',
       zoneId,
@@ -56,11 +63,6 @@ function useDemoControl() {
       at: new Date().toISOString(),
       clientId: CLIENT_ID,
     })
-    const metrics = assessment.metrics.filter((item) => item.anomalous)
-    if (metrics.length === 0) {
-      toast('当前缺少正常基线，暂时无法形成 ML 异常；请先等待正常数据到达后再触发。', 'warning')
-      return
-    }
     const timer = window.setTimeout(() => {
       demoAlertTimersRef.current.delete(zoneId)
       showDemoMlAlert({

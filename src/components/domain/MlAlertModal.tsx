@@ -109,7 +109,8 @@ export function MlAlertModal() {
   // 照片回传后由 LiveDataContext 自动挂入该区域未关闭事件
   const handleGoFieldEvidence = useCallback(() => {
     if (!zoneId) return
-    dismissMlAlert(zoneId)
+    // 现场取证是主动响应，不应按“忽略”触发五秒恶化。
+    dismissMlAlert(zoneId, { escalate: false })
     const h5Path = `/m?zone=${zoneId}&tab=scene`
     void navigator.clipboard
       ?.writeText(`${window.location.origin}${h5Path}`)

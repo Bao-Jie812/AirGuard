@@ -218,8 +218,15 @@ interface LiveDataValue {
   ) => Promise<AddObservationResult>
   /** 当前待处理的 ML 隐患预警；null = 无。由 MlAlertModal 全局渲染 */
   mlAlert: MlHiddenAlert | null
-  /** 关掉预警（忽略 / 前往查看 / 记录干预 / ESC / 点遮罩）：该区域 3 分钟内不再重复弹窗 */
-  dismissMlAlert: (zoneId: string) => void
+  /**
+   * 关掉预警（忽略 / 前往查看 / 记录干预 / ESC / 点遮罩）：
+   * 该区域 3 分钟内不再重复弹窗；默认按“忽略”触发恶化，
+   * 主动响应（如现场取证）可传 escalate:false 只关闭弹窗。
+   */
+  dismissMlAlert: (
+    zoneId: string,
+    options?: { escalate?: boolean },
+  ) => void
   /** 新演示开始前清除旧的 ML 静默期与干预标记，确保立即重新评估。 */
   resetMlAlertForDemo: (zoneId: string) => void
   /** 演示计时结束后展示基于触发前基线计算的 ML 预警。 */
@@ -1027,17 +1034,23 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
     )
   }, [])
 
-  const dismissMlAlert = useCallback((zoneId: string) => {
-    suppressMlAlert(zoneId)
-    // 只有用户明确忽略后，simulator 才开始五秒恶化计时。
-    publishControl({
-      action: 'ESCALATE_AFTER_IGNORE',
-      zoneId,
-      isManual: true,
-      at: new Date().toISOString(),
-      clientId: CLIENT_ID,
-    })
-  }, [publishControl, suppressMlAlert])
+  const dismissMlAlert = useCallback(
+    (zoneId: string, options: { escalate?: boolean } = {}) => {
+      const { escalate = true } = options
+      suppressMlAlert(zoneId)
+      // 主动响应（如现场取证）只关闭预警，不按“忽略”触发恶化。
+      if (!escalate) return
+      // 只有用户明确忽略后，simulator 才开始五秒恶化计时。
+      publishControl({
+        action: 'ESCALATE_AFTER_IGNORE',
+        zoneId,
+        isManual: true,
+        at: new Date().toISOString(),
+        clientId: CLIENT_ID,
+      })
+    },
+    [publishControl, suppressMlAlert],
+  )
 
   const recordMlIntervention = useCallback(
     (zoneId: string, metrics: MetricAnomaly[], maxAbsZ: number) => {

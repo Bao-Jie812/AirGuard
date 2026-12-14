@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { AlertTriangle, Camera, Fan } from 'lucide-react'
 import { getZone } from '../../data/zones'
 import {
@@ -67,6 +67,7 @@ export function MlAlertModal() {
 
   const zoneId = mlAlert?.zoneId ?? null
   const detectedAt = mlAlert?.detectedAt ?? null
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
 
   // 每次出现一条新预警只播报一次；指标刷新不会重置 detectedAt，因此不会重复播报。
   useEffect(() => {
@@ -91,11 +92,23 @@ export function MlAlertModal() {
       .find((voice) => voice.lang.toLowerCase().replace('_', '-').startsWith('zh'))
     if (chineseVoice) utterance.voice = chineseVoice
 
+    const clearIfCurrent = () => {
+      if (utteranceRef.current === utterance) utteranceRef.current = null
+    }
+    utterance.onend = clearIfCurrent
+    utterance.onerror = clearIfCurrent
+
     // 清除上一次可能尚未结束的播报，避免多条预警排队播放过时内容。
     synthesis.cancel()
+    utteranceRef.current = utterance
     synthesis.speak(utterance)
     return () => {
-      // 弹窗关闭、升级为规则告警或切换到另一条预警时停止当前播报。
+      // 已被其他 TTS 替代时不能取消别人的播报。
+      if (utteranceRef.current !== utterance) return
+      utterance.onend = null
+      utterance.onerror = null
+      utteranceRef.current = null
+      // 弹窗关闭、升级为规则告警或切换到另一条预警时停止本次播报。
       synthesis.cancel()
     }
   }, [zoneId, detectedAt])

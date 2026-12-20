@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FlaskConical, Siren, Undo2, X } from 'lucide-react'
 import { CLIENT_ID } from '../../services/mqttClient'
 import { useLiveData } from '../../state/LiveDataContext'
@@ -8,19 +8,22 @@ import { assessZoneAnomaly } from '../../domain/anomaly'
 import { getZoneName } from '../../data/zones'
 import { cn } from '../../domain/format'
 
+// 演示状态跟随整个页面会话，而不是随路由组件卸载而重置。
+let initialDemoResetSent = false
+const demoAlertTimers = new Map<string, number>()
+
+function clearDemoAlertTimers() {
+  for (const timer of demoAlertTimers.values()) window.clearTimeout(timer)
+  demoAlertTimers.clear()
+}
+
 function useDemoControl() {
   const { publishControl, mqttStatus, resetMlAlertForDemo, showDemoMlAlert, histories, readings } = useLiveData()
   const { toast } = useToast()
   const online = mqttStatus === 'online'
-  const demoAlertTimersRef = useRef<Map<string, number>>(new Map())
-  const initialResetSentRef = useRef(false)
-  useEffect(() => () => {
-    for (const timer of demoAlertTimersRef.current.values()) window.clearTimeout(timer)
-    demoAlertTimersRef.current.clear()
-  }, [])
   useEffect(() => {
-    if (!online || initialResetSentRef.current) return
-    initialResetSentRef.current = true
+    if (!online || initialDemoResetSent) return
+    initialDemoResetSent = true
     // 新一轮页面演示从干净状态开始，避免上一次锁定的 850/1600 让建筑初始变黄或变红。
     publishControl({
       action: 'RESET',
@@ -52,7 +55,7 @@ function useDemoControl() {
       return
     }
 
-    const previousTimer = demoAlertTimersRef.current.get(zoneId)
+    const previousTimer = demoAlertTimers.get(zoneId)
     if (previousTimer) window.clearTimeout(previousTimer)
     resetMlAlertForDemo(zoneId)
     // 网页只发控制指令；所有传感器读数与状态锁均由 simulator 统一管理。
@@ -64,7 +67,7 @@ function useDemoControl() {
       clientId: CLIENT_ID,
     })
     const timer = window.setTimeout(() => {
-      demoAlertTimersRef.current.delete(zoneId)
+      demoAlertTimers.delete(zoneId)
       showDemoMlAlert({
         zoneId,
         metrics,
@@ -73,7 +76,7 @@ function useDemoControl() {
         detectedAt: Date.now(),
       })
     }, 3_000)
-    demoAlertTimersRef.current.set(zoneId, timer)
+    demoAlertTimers.set(zoneId, timer)
     toast(
       `已下发${getZoneName(zoneId)} TRIGGER_ALERT：建筑已变为橙色，3 秒后弹出 ML 预警；忽略后 5 秒升至 1600。`,
       'info',
@@ -81,8 +84,7 @@ function useDemoControl() {
   }
 
   function recoverAll() {
-    for (const timer of demoAlertTimersRef.current.values()) window.clearTimeout(timer)
-    demoAlertTimersRef.current.clear()
+    clearDemoAlertTimers()
     publishControl({
       action: 'RESET',
       at: new Date().toISOString(),

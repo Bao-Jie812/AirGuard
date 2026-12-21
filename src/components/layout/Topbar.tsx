@@ -13,6 +13,7 @@ import { APP_NAME, ZONE_STATUS_LABELS } from '../../domain/constants'
 import { formatDateTime } from '../../domain/format'
 import { effectiveZoneStatus } from '../../domain/priority'
 import { getZone } from '../../data/zones'
+import { CLIENT_ID } from '../../services/mqttClient'
 import { useAppStore } from '../../state/AppStore'
 import { useLiveData } from '../../state/LiveDataContext'
 import { getActiveEventForZone } from '../../state/selectors'
@@ -30,7 +31,14 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
   const location = useLocation()
   const meta = getPageMeta(location.pathname)
   const { state, resetDemoData } = useAppStore()
-  const { clearLiveData, priorities, readings, topZoneId } = useLiveData()
+  const {
+    clearLiveData,
+    mqttStatus,
+    priorities,
+    readings,
+    topZoneId,
+    publishControl,
+  } = useLiveData()
   const { toast } = useToast()
   const [resetOpen, setResetOpen] = useState(false)
   const [now, setNow] = useState(() => new Date())
@@ -125,12 +133,26 @@ export function Topbar({ onOpenMenu }: TopbarProps) {
   }
 
   function confirmReset() {
+    const online = mqttStatus === 'online'
     resetDemoData()
     clearLiveData()
+
+    // 同步解除模拟器的 ALERT / CRITICAL 状态锁，避免清空后异常读数立即回流。
+    if (online) {
+      publishControl({
+        action: 'RESET',
+        at: new Date().toISOString(),
+        clientId: CLIENT_ID,
+        source: 'CLEAR_HISTORY',
+      })
+    }
+
     setResetOpen(false)
     toast(
-      '已清空全部历史事件、Action 与 Run Trace，仅保留 2 条已恢复示例；可以重新录制演示了。',
-      'success',
+      online
+        ? '已清空前端历史并重置模拟器，可以重新录制演示了。'
+        : '已清空前端历史；MQTT 离线，模拟器状态未重置。',
+      online ? 'success' : 'warning',
     )
   }
 
